@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoundRip — YouTube to MP3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & Variables ─────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0a0a0a;
+      --surface:   #111111;
+      --border:    #222222;
+      --accent:    #c8f03d;
+      --accent2:   #f03d6e;
+      --text:      #f0f0f0;
+      --muted:     #666666;
+      --radius:    14px;
+      --font-head: 'Syne', sans-serif;
+      --font-mono: 'DM Mono', monospace;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-head);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Noise texture overlay ─────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.6;
+    }
+
+    /* ── Animated background blobs ─────────────────────────── */
+    .blob {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.12;
+      pointer-events: none;
+      animation: drift 18s ease-in-out infinite alternate;
+    }
+    .blob-1 { width: 600px; height: 600px; background: var(--accent); top: -200px; left: -200px; animation-delay: 0s; }
+    .blob-2 { width: 400px; height: 400px; background: var(--accent2); bottom: -100px; right: -100px; animation-delay: -9s; }
+
+    @keyframes drift {
+      from { transform: translate(0, 0) scale(1); }
+      to   { transform: translate(60px, 40px) scale(1.1); }
+    }
+
+    /* ── Layout ────────────────────────────────────────────── */
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 60px 24px 100px;
+    }
+
+    /* ── Header ────────────────────────────────────────────── */
+    header { text-align: center; margin-bottom: 56px; animation: fadeUp 0.7s ease both; }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .logo-icon {
+      width: 48px; height: 48px;
+      background: var(--accent);
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+    }
+
+    .logo-text {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      color: var(--text);
+    }
+
+    .logo-text span { color: var(--accent); }
+
+    .tagline {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* ── Search card ───────────────────────────────────────── */
+    .search-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 24px;
+      animation: fadeUp 0.7s 0.1s ease both;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .url-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      padding: 14px 18px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .url-input::placeholder { color: var(--muted); }
+    .url-input:focus { border-color: var(--accent); }
+
+    .btn {
+      background: var(--accent);
+      color: #0a0a0a;
+      border: none;
+      border-radius: 10px;
+      font-family: var(--font-head);
+      font-weight: 700;
+      font-size: 0.9rem;
+      padding: 14px 24px;
+      cursor: pointer;
+      transition: transform 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0); opacity: 0.85; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    .btn-danger {
+      background: var(--accent2);
+      color: #fff;
+    }
+
+    /* ── Preview card ──────────────────────────────────────── */
+    #preview-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin-bottom: 24px;
+      display: none;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .preview-inner {
+      display: flex;
+      gap: 18px;
+      align-items: flex-start;
+    }
+
+    .thumb-wrap {
+      flex-shrink: 0;
+      width: 120px; height: 80px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--border);
+    }
+
+    .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; }
+
+    .meta { flex: 1; min-width: 0; }
+
+    .meta-badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      padding: 3px 8px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+
+    .badge-video  { background: #1a2a00; color: var(--accent); }
+    .badge-playlist { background: #2a001a; color: var(--accent2); }
+
+    .meta-title {
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meta-sub {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .download-btn-wrap { margin-top: 18px; }
+
+    /* ── Progress card ─────────────────────────────────────── */
+    #progress-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 24px;
+      display: none;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .progress-title {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 14px;
+    }
+
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .progress-status { font-weight: 700; font-size: 0.95rem; }
+
+    .progress-pct {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent);
+    }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 6px;
+      background: var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), #a8d400);
+      border-radius: 99px;
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+
+    .progress-meta {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    /* ── Done card ─────────────────────────────────────────── */
+    #done-card {
+      background: var(--surface);
+      border: 1px solid #1e3300;
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 24px;
+      display: none;
+      text-align: center;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .done-icon { font-size: 2.5rem; margin-bottom: 12px; }
+
+    .done-title {
+      font-size: 1.1rem;
+      font-weight: 800;
+      margin-bottom: 6px;
+      color: var(--accent);
+    }
+
+    .done-sub {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    /* ── Error card ────────────────────────────────────────── */
+    #error-card {
+      background: #1a0008;
+      border: 1px solid #3a0018;
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 24px;
+      display: none;
+      animation: fadeUp 0.4s ease both;
+    }
+
+    .error-text {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--accent2);
+    }
+
+    /* ── How-to section ────────────────────────────────────── */
+    .howto {
+      margin-top: 48px;
+      animation: fadeUp 0.7s 0.3s ease both;
+    }
+
+    .howto-title {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 20px;
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    @media (max-width: 540px) { .steps { grid-template-columns: 1fr; } }
+
+    .step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .step-num {
+      font-size: 1.8rem;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1;
+      margin-bottom: 8px;
+      opacity: 0.4;
+    }
+
+    .step-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .step-desc {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* ── Footer ────────────────────────────────────────────── */
+    footer {
+      text-align: center;
+      margin-top: 60px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    /* ── Animations ────────────────────────────────────────── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid #0a0a0a;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+
+  <div class="wrapper">
+
+    <!-- Header -->
+    <header>
+      <div class="logo">
+        <div class="logo-icon">🎵</div>
+        <div class="logo-text">Sound<span>Rip</span></div>
+      </div>
+      <p class="tagline">YouTube → MP3 · Alta calidad · Gratis</p>
+    </header>
+
+    <!-- Search -->
+    <div class="search-card">
+      <div class="input-row">
+        <input
+          id="url-input"
+          class="url-input"
+          type="text"
+          placeholder="Pega aquí la URL de YouTube (video o playlist)..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="fetch-btn" class="btn" onclick="fetchInfo()">Analizar</button>
+      </div>
+    </div>
+
+    <!-- Preview -->
+    <div id="preview-card">
+      <div class="preview-inner">
+        <div class="thumb-wrap">
+          <img id="thumb" src="" alt="thumbnail" />
+        </div>
+        <div class="meta">
+          <span id="type-badge" class="meta-badge badge-video">Video</span>
+          <div id="meta-title" class="meta-title"></div>
+          <div id="meta-sub" class="meta-sub"></div>
+        </div>
+      </div>
+      <div class="download-btn-wrap">
+        <button id="download-btn" class="btn" onclick="startDownload()">
+          ⬇ Descargar MP3
+        </button>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div id="progress-card">
+      <div class="progress-title">Descargando</div>
+      <div class="progress-label">
+        <span id="prog-status" class="progress-status">Iniciando...</span>
+        <span id="prog-pct" class="progress-pct">0%</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div id="prog-bar" class="progress-bar-fill"></div>
+      </div>
+      <div id="prog-meta" class="progress-meta">Preparando...</div>
+    </div>
+
+    <!-- Done -->
+    <div id="done-card">
+      <div class="done-icon">✅</div>
+      <div class="done-title" id="done-title">¡Listo!</div>
+      <div class="done-sub" id="done-sub"></div>
+      <button id="dl-file-btn" class="btn" style="display:none" onclick="downloadFile()">
+        💾 Guardar MP3
+      </button>
+      <br /><br />
+      <button class="btn btn-danger" onclick="reset()" style="margin-top:8px">
+        Nueva descarga
+      </button>
+    </div>
+
+    <!-- Error -->
+    <div id="error-card">
+      <div class="error-text" id="error-text"></div>
+    </div>
+
+    <!-- How-to -->
+    <div class="howto">
+      <div class="howto-title">¿Cómo funciona?</div>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">01</div>
+          <div class="step-label">Pega la URL</div>
+          <div class="step-desc">Copia el link de YouTube — video individual, Shorts o playlist completa.</div>
+        </div>
+        <div class="step">
+          <div class="step-num">02</div>
+          <div class="step-label">Analiza y confirma</div>
+          <div class="step-desc">Verás la portada, título y canal antes de descargar.</div>
+        </div>
+        <div class="step">
+          <div class="step-num">03</div>
+          <div class="step-label">Descarga MP3</div>
+          <div class="step-desc">El audio se extrae en la máxima calidad disponible.</div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <p>Corre localmente en tu máquina · Powered by yt-dlp + FFmpeg</p>
+    </footer>
+
+  </div>
+
+  <script>
+    // ── Estado global ──────────────────────────────────────────
+    let currentJobId = null;
+    let pollInterval = null;
+    let currentInfo  = null;
+    let currentUrl   = '';
+
+    const API = ''; // vacío = mismo origin (Flask en :5000)
+
+    // ── Referencias DOM ────────────────────────────────────────
+    const urlInput    = document.getElementById('url-input');
+    const fetchBtn    = document.getElementById('fetch-btn');
+    const previewCard = document.getElementById('preview-card');
+    const progressCard= document.getElementById('progress-card');
+    const doneCard    = document.getElementById('done-card');
+    const errorCard   = document.getElementById('error-card');
+
+    // Permite pegar y presionar Enter
+    urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') fetchInfo(); });
+
+    // ── Helpers UI ─────────────────────────────────────────────
+    function hideAll() {
+      [previewCard, progressCard, doneCard, errorCard].forEach(el => el.style.display = 'none');
+    }
+
+    function showError(msg) {
+      hideAll();
+      document.getElementById('error-text').textContent = '⚠ ' + msg;
+      errorCard.style.display = 'block';
+    }
+
+    function reset() {
+      hideAll();
+      urlInput.value = '';
+      currentJobId = null;
+      currentInfo  = null;
+      currentUrl   = '';
+      if (pollInterval) clearInterval(pollInterval);
+      fetchBtn.disabled = false;
+      fetchBtn.innerHTML = 'Analizar';
+      urlInput.focus();
+    }
+
+    // ── Fetch info ─────────────────────────────────────────────
+    async function fetchInfo() {
+      const url = urlInput.value.trim();
+      if (!url) { showError('Por favor ingresa una URL de YouTube.'); return; }
+
+      hideAll();
+      fetchBtn.disabled = true;
+      fetchBtn.innerHTML = '<span class="spinner"></span>Analizando...';
+
+      try {
+        const res  = await fetch(`${API}/api/info`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        const data = await res.json();
+
+        if (!res.ok || data.error) { showError(data.error || 'Error al obtener información.'); return; }
+
+        currentInfo = data;
+        currentUrl  = url;
+        renderPreview(data);
+
+      } catch (err) {
+        showError('No se pudo conectar al servidor. ¿Está corriendo server.py?');
+      } finally {
+        fetchBtn.disabled = false;
+        fetchBtn.innerHTML = 'Analizar';
+      }
+    }
+
+    function renderPreview(data) {
+      const badge = document.getElementById('type-badge');
+      const title = document.getElementById('meta-title');
+      const sub   = document.getElementById('meta-sub');
+      const thumb = document.getElementById('thumb');
+
+      if (data.type === 'playlist') {
+        badge.textContent = '🎵 Playlist';
+        badge.className   = 'meta-badge badge-playlist';
+        title.textContent = data.title;
+        sub.textContent   = `${data.channel} · ${data.count} canciones`;
+        document.getElementById('download-btn').textContent = `⬇ Descargar Playlist (${data.count} MP3)`;
+      } else {
+        badge.textContent = '🎬 Video';
+        badge.className   = 'meta-badge badge-video';
+        title.textContent = data.title;
+        sub.textContent   = `${data.channel} · ${data.duration}`;
+        document.getElementById('download-btn').textContent = '⬇ Descargar MP3';
+      }
+
+      if (data.thumbnail) {
+        thumb.src = data.thumbnail;
+        thumb.style.display = 'block';
+      } else {
+        thumb.style.display = 'none';
+      }
+
+      previewCard.style.display = 'block';
+    }
+
+    // ── Iniciar descarga ───────────────────────────────────────
+    async function startDownload() {
+      hideAll();
+      progressCard.style.display = 'block';
+      updateProgress({ status: 'starting', percent: 0 });
+
+      try {
+        const res  = await fetch(`${API}/api/download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: currentUrl }),
+        });
+        const data = await res.json();
+
+        if (!res.ok || data.error) { showError(data.error || 'Error al iniciar descarga.'); return; }
+
+        currentJobId = data.job_id;
+        pollInterval = setInterval(pollProgress, 800);
+
+      } catch (err) {
+        showError('Error de conexión con el servidor.');
+      }
+    }
+
+    // ── Polling de progreso ────────────────────────────────────
+    async function pollProgress() {
+      if (!currentJobId) return;
+
+      try {
+        const res  = await fetch(`${API}/api/progress/${currentJobId}`);
+        const data = await res.json();
+        updateProgress(data);
+
+        if (data.status === 'done') {
+          clearInterval(pollInterval);
+          showDone(data);
+        } else if (data.status === 'error') {
+          clearInterval(pollInterval);
+          showError(data.error || 'Ocurrió un error durante la descarga.');
+        }
+      } catch (_) { /* red momentáneamente caída, reintenta */ }
+    }
+
+    function updateProgress(data) {
+      const statusLabels = {
+        starting:    'Iniciando...',
+        downloading: 'Descargando audio...',
+        converting:  'Convirtiendo a MP3...',
+        done:        '¡Completado!',
+        error:       'Error',
+      };
+
+      const pct = Math.round(data.percent || 0);
+      document.getElementById('prog-status').textContent = statusLabels[data.status] || data.status;
+      document.getElementById('prog-pct').textContent    = pct + '%';
+      document.getElementById('prog-bar').style.width    = pct + '%';
+
+      let metaStr = '';
+      if (data.speed) metaStr += `Velocidad: ${data.speed}`;
+      if (data.eta)   metaStr += `  ·  ETA: ${data.eta}`;
+      document.getElementById('prog-meta').textContent = metaStr || 'Procesando...';
+    }
+
+    // ── Pantalla final ─────────────────────────────────────────
+    function showDone(data) {
+      hideAll();
+      doneCard.style.display = 'block';
+
+      if (data.result_type === 'file') {
+        document.getElementById('done-title').textContent = '¡MP3 listo!';
+        document.getElementById('done-sub').textContent   = data.filename || 'Archivo generado correctamente.';
+        document.getElementById('dl-file-btn').style.display = 'inline-block';
+      } else {
+        document.getElementById('done-title').textContent = '¡Playlist completa!';
+        document.getElementById('done-sub').textContent   =
+          `Los archivos están en la carpeta "downloads/${data.folder}" del servidor.`;
+        document.getElementById('dl-file-btn').style.display = 'none';
+      }
+    }
+
+    async function downloadFile() {
+      if (!currentJobId) return;
+      // Abre la ruta de descarga directamente (el navegador dispara el Save dialog)
+      window.location.href = `${API}/api/file/${currentJobId}`;
+    }
+  </script>
+</body>
+</html>
